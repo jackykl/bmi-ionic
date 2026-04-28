@@ -1,0 +1,316 @@
+<!--
+ionicinit.min.js 的功能與說明：
+push(name, title)：切換到目標頁，並回傳 Promise；約 100ms 後才 resolve，所以你可安全接 .then(...) 做「切頁後渲染」。
+presentAlert(header=null, message=null, buttons=null)：快速顯示 Ionic Alert；流程是建立元件 → 設定內容/按鈕 → 顯示 → 移除，避免殘留 DOM。
+presentActionSheet(header=null, subHeader=null, buttons=null)：給使用者一組操作選單（例如編輯/刪除/取消）；同樣會在關閉後清理元件。
+presentToast(message=null, duration=1800, position='bottom', color=null)：短暫提示訊息（成功、錯誤、已儲存等），支援時間、位置、顏色與按鈕。
+window.load 初始化段：動態載入 Ionic CDN 資源、建立 ion-app/ion-router/ion-nav、自動把所有 page-* 註冊成 route，最後呼叫 setUpIonic 完成啟動。
+
+ionicinit.min.js 的使用方式：
+1. 在 HTML 中使用 page-* 標籤定義頁面結構。
+2. 在 JavaScript 中使用 push('page-xxx') 切換頁面。
+3. 使用 presentAlert(...)、presentActionSheet(...)、presentToast(...) 顯示提示框。
+-->
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta name="viewport" content="viewport-fit=cover, width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="msapplication-tap-highlight" content="no" />
+    <meta name="HandheldFriendly" content="true" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="BMI 計算器" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <title>BMI 計算器 App</title>
+    <link ref="manifest" href="manifest.json" />
+    <link rel="shortcut icon apple-touch-icon" href="appicon.png" />
+    <script src="ionicinit.min.js"></script>
+    <style>
+      :root {
+        --ion-color-primary: #3880ff;
+      }
+
+      .app-intro {
+        color: var(--ion-color-medium);
+        margin-top: 8px;
+      }
+
+      .stats-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin: 16px 0 20px;
+      }
+
+      .stat-card {
+        border-radius: 14px;
+        padding: 14px;
+        background: #f4f6fb;
+      }
+
+      .stat-label {
+        font-size: 13px;
+        color: #667085;
+      }
+
+      .stat-value {
+        font-size: 24px;
+        font-weight: 700;
+        margin-top: 6px;
+        color: #1d2939;
+      }
+
+      .result-card {
+        margin-top: 16px;
+      }
+
+      .result-bmi {
+        font-size: 30px;
+        font-weight: 800;
+        color: var(--ion-color-primary);
+      }
+
+      .result-category {
+        margin-top: 6px;
+        font-size: 16px;
+        color: #344054;
+      }
+
+      .empty-state {
+        text-align: center;
+        color: var(--ion-color-medium);
+        padding: 36px 16px;
+      }
+    </style>
+  </head>
+
+  <body>
+    <page-home>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-title>BMI 計算器</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <h2>歡迎使用 BMI 計算器</h2>
+        <p class="app-intro">快速輸入身高與體重，立即取得 BMI 分類，並可查看歷史紀錄。</p>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">紀錄總數</div>
+            <div class="stat-value" id="home-total-records">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">最新 BMI</div>
+            <div class="stat-value" id="home-latest-bmi">--</div>
+          </div>
+        </div>
+
+        <ion-button expand="block" shape="round" onclick="push('page-calculator','BMI 計算機');">前往 BMI 計算機</ion-button>
+        <ion-button expand="block" shape="round" fill="outline" onclick="push('page-records','BMI 紀錄').then(()=>{renderRecords();});">查看紀錄列表</ion-button>
+      </ion-content>
+    </page-home>
+
+    <page-calculator>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-buttons slot="start">
+            <ion-back-button defaultHref="/"></ion-back-button>
+          </ion-buttons>
+          <ion-title>BMI 計算機</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <ion-list lines="full">
+          <ion-item>
+            <ion-input id="name-input" label="姓名" label-placement="floating" placeholder="請輸入姓名"></ion-input>
+          </ion-item>
+          <ion-item>
+            <ion-input id="height-input" type="number" label="身高 (cm)" label-placement="floating" placeholder="例如 170"></ion-input>
+          </ion-item>
+          <ion-item>
+            <ion-input id="weight-input" type="number" label="體重 (kg)" label-placement="floating" placeholder="例如 65"></ion-input>
+          </ion-item>
+        </ion-list>
+
+        <ion-button expand="block" shape="round" onclick="handleCalculateBMI();">計算並儲存</ion-button>
+        <ion-button expand="block" fill="outline" shape="round" onclick="push('page-records','BMI 紀錄').then(()=>{renderRecords();});">查看紀錄</ion-button>
+
+        <ion-card id="result-card" class="result-card" style="display: none;">
+          <ion-card-header>
+            <ion-card-title>計算結果</ion-card-title>
+          </ion-card-header>
+          <ion-card-content>
+            <div class="result-bmi" id="result-bmi-value">0.00</div>
+            <div class="result-category" id="result-bmi-category">分類</div>
+          </ion-card-content>
+        </ion-card>
+      </ion-content>
+    </page-calculator>
+
+    <page-records>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-buttons slot="start">
+            <ion-back-button defaultHref="/"></ion-back-button>
+          </ion-buttons>
+          <ion-title>BMI 紀錄</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <ion-button expand="block" shape="round" color="danger" fill="outline" onclick="confirmClearRecords();">清除全部紀錄</ion-button>
+        <div id="records-container"></div>
+      </ion-content>
+    </page-records>
+
+    <script>
+      const STORAGE_KEY = "bmi-records";
+
+      function getRecords() {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return [];
+        try {
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (err) {
+          return [];
+        }
+      }
+
+      function saveRecords(records) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      }
+
+      function getBmiCategory(bmi) {
+        if (bmi < 18.5) return "過輕";
+        if (bmi <= 23.9) return "正常";
+        if (bmi <= 26.9) return "過重";
+        if (bmi <= 29.9) return "輕度肥胖";
+        if (bmi <= 34.9) return "中度肥胖";
+        return "重度肥胖";
+      }
+
+      function updateHomeStats() {
+        const records = getRecords();
+        const totalElement = document.getElementById("home-total-records");
+        const latestElement = document.getElementById("home-latest-bmi");
+        if (!totalElement || !latestElement) return;
+
+        totalElement.textContent = String(records.length);
+        latestElement.textContent = records.length ? Number(records[0].bmi).toFixed(2) : "--";
+      }
+
+      function handleCalculateBMI() {
+        const nameInput = document.getElementById("name-input");
+        const heightInput = document.getElementById("height-input");
+        const weightInput = document.getElementById("weight-input");
+        const resultCard = document.getElementById("result-card");
+        const resultBmi = document.getElementById("result-bmi-value");
+        const resultCategory = document.getElementById("result-bmi-category");
+
+        if (!nameInput || !heightInput || !weightInput || !resultCard || !resultBmi || !resultCategory) return;
+
+        const name = String(nameInput.value || "").trim();
+        const heightCm = Number(heightInput.value);
+        const weightKg = Number(weightInput.value);
+
+        if (!name) {
+          presentAlert("輸入錯誤", "請輸入姓名", ["確定"]);
+          return;
+        }
+
+        if (!heightCm || heightCm <= 0 || !weightKg || weightKg <= 0) {
+          presentAlert("輸入錯誤", "身高與體重必須為大於 0 的數字", ["確定"]);
+          return;
+        }
+
+        const bmi = weightKg / Math.pow(heightCm / 100, 2);
+        const category = getBmiCategory(bmi);
+        const record = {
+          id: Date.now(),
+          name: name,
+          heightCm: heightCm,
+          weightKg: weightKg,
+          bmi: Number(bmi.toFixed(2)),
+          category: category,
+          createdAt: new Date().toLocaleString("zh-Hant-TW")
+        };
+
+        const records = getRecords();
+        records.unshift(record);
+        saveRecords(records);
+
+        resultBmi.textContent = record.bmi.toFixed(2);
+        resultCategory.textContent = category;
+        resultCard.style.display = "block";
+        updateHomeStats();
+        presentToast("BMI 紀錄已儲存", 1600, "bottom", "success");
+      }
+
+      function renderRecords() {
+        const container = document.getElementById("records-container");
+        if (!container) return;
+
+        const records = getRecords();
+        if (!records.length) {
+          container.innerHTML = '<div class="empty-state">目前沒有任何 BMI 紀錄</div>';
+          return;
+        }
+
+        container.innerHTML = records
+          .map(function (record) {
+            return (
+              "<ion-card>" +
+              "<ion-card-header>" +
+              "<ion-card-title>" +
+              record.name +
+              " - BMI " +
+              Number(record.bmi).toFixed(2) +
+              "</ion-card-title>" +
+              "<ion-card-subtitle>" +
+              record.createdAt +
+              "</ion-card-subtitle>" +
+              "</ion-card-header>" +
+              "<ion-card-content>" +
+              "身高：" +
+              record.heightCm +
+              " cm<br>" +
+              "體重：" +
+              record.weightKg +
+              " kg<br>" +
+              "分類：" +
+              record.category +
+              "</ion-card-content>" +
+              "</ion-card>"
+            );
+          })
+          .join("");
+      }
+
+      function confirmClearRecords() {
+        presentAlert("清除全部紀錄", "確定要刪除所有 BMI 紀錄嗎？", [
+          { text: "取消", role: "cancel" },
+          {
+            text: "清除",
+            role: "destructive",
+            handler: function () {
+              saveRecords([]);
+              renderRecords();
+              updateHomeStats();
+              presentToast("已清除全部紀錄", 1600, "bottom", "warning");
+            }
+          }
+        ]);
+      }
+
+      window.addEventListener("load", function () {
+        // Ionic 初始化完成後再更新首頁資料，確保 DOM 可存取
+        setTimeout(function () {
+          updateHomeStats();
+        }, 200);
+      });
+    </script>
+  </body>
+</html>
